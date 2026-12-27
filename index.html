@@ -1557,11 +1557,12 @@ function loadBoss(){
   const o=new THREE.Mesh(new THREE.IcosahedronGeometry(1,0),aura);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.raycast=()=>{};ham.add(o);
  }
  g.scale.setScalar(2);A.add(g);
+ const rageLight=new THREE.PointLight(0xff2a6d,0,22);rageLight.position.set(0,1.6,0);g.add(rageLight);
  const warn=flatM(new THREE.CircleGeometry(3.6,32),new THREE.MeshBasicMaterial({color:0xc040ff,transparent:true,opacity:.35,depthWrite:false}),.05);
  warn.visible=false;
  const e={type:"boss",alive:true,dying:false,deathTimer:0,hp:250+150*player.damage,max:250+150*player.damage,pts:2000,mesh:g,bodyGroup:body,phase:0};
  enemies.push(e);
- boss={A,e,m,wedges,sigil,bridge,warn,awake:false,atk:null,cd:2,spin:0,rage:false,last:false,ammoT:0,end:0};
+ boss={A,e,m,wedges,sigil,bridge,warn,awake:false,atk:null,cd:2,spin:0,rage:false,last:false,rageLight,roar:0,rings:[],flasks:[],flaskT:0,ammoT:0,end:0};
  MON.animate(m,"idle",0,0);
  updateHUD();showMessage("FASE 10 - O CARRASCO",2600);
 }
@@ -1579,6 +1580,32 @@ function hurtPlayer(n){
  player.health=Math.max(0,player.health-n);updateHUD();
  if(player.health<=0){bossBar(0);gameOver();}
 }
+function createFlask(x,z){
+ const g=new THREE.Group(),M=c=>new THREE.MeshBasicMaterial({color:c});
+ const add=(geo,m,y)=>{const o=new THREE.Mesh(geo,m);o.position.y=y;g.add(o);return o;};
+ add(new THREE.SphereGeometry(.3,10,8),M(0xff3b6b),.45);
+ add(new THREE.CylinderGeometry(.11,.11,.26,8),M(0xffd0dc),.82);
+ add(new THREE.CylinderGeometry(.13,.13,.1,8),M(0x8a5a3a),1);
+ add(new THREE.BoxGeometry(.3,.08,.62),M(0xffffff),.45);add(new THREE.BoxGeometry(.08,.3,.62),M(0xffffff),.45);
+ const ring=add(new THREE.RingGeometry(.45,.56,24),M(0xff3b6b),.06);ring.rotation.x=-Math.PI/2;
+ g.position.set(x,0,z);mapGroup.add(g);return g;
+}
+function updateFlasks(b,c,dt){
+ b.flaskT-=dt;
+ if(b.flaskT<=0){
+  b.flaskT=12;
+  // começa com 3 frascos; depois aparece 1 por vez, no máximo 2 no chão
+  const n=b.flasksStarted?(b.flasks.length<2?1:0):3;b.flasksStarted=true;
+  for(let i=0;i<n;i++){const a=Math.random()*.6+i*2.1+Math.random()*(n===1?6.28:0);b.flasks.push(createFlask(c.x+Math.sin(a)*9,c.z+Math.cos(a)*9));}
+ }
+ for(let i=b.flasks.length-1;i>=0;i--){
+  const f=b.flasks[i];f.rotation.y+=dt*2;
+  if(player.health<player.maxHealth&&Math.hypot(player.x-f.position.x,player.z-f.position.z)<1.3){
+   player.health=Math.min(player.maxHealth,player.health+25);mapGroup.remove(f);b.flasks.splice(i,1);
+   updateHUD();showMessage("+25 VIDA",1200);
+  }
+ }
+}
 function updateBoss(e,dt){
  const b=boss,c=b.A.position,p=e.mesh.position;
  const px=player.x-c.x,pz=player.z-c.z,r=Math.hypot(px,pz);
@@ -1591,9 +1618,35 @@ function updateBoss(e,dt){
  if(!(r<BR||(Math.abs(px)<4.8&&pz>0&&b.bridge.visible))){hurtPlayer(999);return;}
  if(!b.awake){if(r<12){b.awake=true;b.bridge.visible=false;showMessage("O CARRASCO DESPERTOU",2200);}return;}
  bossBar(Math.max(0,e.hp/e.max));
+ updateFlasks(b,c,dt);
  if(!b.rage&&e.hp<e.max/2){
-  b.rage=true;showMessage("FÚRIA!",2000);
-  for(const x of [-9,0,9])createEnemy(c.x+x,c.z-9,"fast");
+  b.rage=true;b.roar=2.8;b.roarHp=e.hp;b.atk=null;b.spin=0;b.warn.visible=false;
+  showMessage("O CARRASCO ENTROU EM FÚRIA!",2800);
+ }
+ for(let i=b.rings.length-1;i>=0;i--){
+  const o=b.rings[i];o.t+=dt;o.mesh.scale.setScalar(1+o.t*11);o.mesh.material.opacity=Math.max(0,.9-o.t);
+  if(o.t>.9){b.A.remove(o.mesh);o.mesh.geometry.dispose();o.mesh.material.dispose();b.rings.splice(i,1);}
+ }
+ if(b.roar>0){
+  // parado, crescendo e soltando ondas de choque (não leva dano durante a cena)
+  b.roar-=dt;e.hp=b.roarHp;
+  const t=2.8-b.roar,grow=Math.min(1,t/1.8),dx0=px-p.x,dz0=pz-p.z;
+  e.mesh.rotation.y=Math.atan2(dx0,dz0);
+  e.mesh.scale.setScalar(2+.4*grow+Math.sin(t*28)*.05);
+  b.rageLight.intensity=2+Math.abs(Math.sin(t*9))*4;
+  scene.fog.color.setHex(Math.sin(t*9)>0?0x2a0418:0x07040d);scene.background.copy(scene.fog.color);
+  camera.position.y+=Math.sin(t*55)*.05;
+  if(b.rings.length<3&&t>.4&&Math.floor(t*3)!==Math.floor((t-dt)*3)){
+   const ring=new THREE.Mesh(new THREE.RingGeometry(.85,1,40),new THREE.MeshBasicMaterial({color:0xff3b7f,transparent:true,side:THREE.DoubleSide,depthWrite:false}));
+   ring.rotation.x=-Math.PI/2;ring.position.set(p.x,.12,p.z);b.A.add(ring);b.rings.push({mesh:ring,t:0});
+  }
+  MON.animate(b.m,"hit",0,.65);
+  if(b.roar<=0){
+   e.mesh.scale.setScalar(2.3);b.rageLight.intensity=1.6;b.cd=.6;
+   scene.fog.color.setHex(0x14040f);scene.background.copy(scene.fog.color);
+   for(const x of [-9,0,9])createEnemy(c.x+x,c.z-9,"fast");
+  }
+  return;
  }
  if(!b.last&&e.hp<e.max/4){
   b.last=true;showMessage("O CARRASCO ESTÁ ENFURECIDO!",2000);
@@ -1620,7 +1673,7 @@ function updateBoss(e,dt){
    anim="walk";const s=(b.rage?4.7:3.4)*dt;p.x+=dx/d*s;p.z+=dz/d*s;
    const out=Math.hypot(p.x,p.z);if(out>13){p.x*=13/out;p.z*=13/out;}
   }
-  if(b.cd<=0&&d<13){
+  if(b.cd<=0&&d<6){
    b.atk=0;b.struck=false;
    b.warn.position.set(px,.05,pz);b.warn.visible=true;
   }
