@@ -1018,6 +1018,7 @@ function openMenu(title="ABYSS"){
  keys={up:false,down:false,left:false,right:false};
 
  $("menuTitle").textContent=title;
+ if(title==="ABYSS")$("menuTitle").innerHTML='ABYSS<span style="display:block;font-size:.34em;letter-spacing:.3em">(DEMO)</span>';
  $("menu").style.display="flex";
  $("settings").style.display="none";
  $("credits").style.display="none";
@@ -3059,6 +3060,105 @@ function animate(){
 
  if(renderer&&scene&&camera)renderer.render(scene,camera);
 }
+</script>
+<script>
+// ===== SOM (gerado por código, funciona offline) =====
+(()=>{
+const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+let ac,out,noise,on=true;
+try{on=localStorage.getItem("abyssSom")!=="0";}catch(_){}
+function init(){
+ if(ac){if(ac.state==="suspended"&&!document.hidden)ac.resume();return;}
+ ac=new AC();out=ac.createGain();out.gain.value=on?.9:0;
+ const comp=ac.createDynamicsCompressor();comp.connect(ac.destination);out.connect(comp);
+ const conv=ac.createConvolver(),wet=ac.createGain(),len=ac.sampleRate*1.4|0,ir=ac.createBuffer(2,len,ac.sampleRate);
+ for(let c=0;c<2;c++){const r=ir.getChannelData(c);for(let i=0;i<len;i++)r[i]=(Math.random()*2-1)*Math.pow(1-i/len,3);}
+ conv.buffer=ir;wet.gain.value=.22;out.connect(conv);conv.connect(wet);wet.connect(comp);
+ noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
+ const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+}
+function env(src,vol,dur,delay){
+ const g=ac.createGain(),t=ac.currentTime+delay;
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+ src.connect(g);g.connect(out);src.start(t);src.stop(t+dur+.02);
+}
+function tone(type,f1,f2,dur,vol,delay=0){
+ const o=ac.createOscillator(),t=ac.currentTime+delay;o.type=type;
+ o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(f2,t+dur);env(o,vol,dur,delay);
+}
+function hiss(freq,dur,vol,delay=0){
+ const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=noise;s.loop=true;f.type="lowpass";f.frequency.value=freq;s.connect(f);
+ const g=ac.createGain(),t=ac.currentTime+delay;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+ f.connect(g);g.connect(out);s.start(t);s.stop(t+dur+.02);
+}
+const SFX={
+ tiro(){tone("sine",180,45,.16,.45);tone("sawtooth",1400,160,.18,.11);tone("square",720,90,.12,.08);hiss(5000,.06,.3);hiss(1200,.22,.14,.02);},
+ morte(){tone("sawtooth",330,45,.5,.16);tone("square",220,30,.55,.1,.03);hiss(1500,.35,.28);tone("sine",90,30,.3,.35);},
+ dano(){tone("sine",130,50,.25,.5);tone("sawtooth",210,80,.2,.14);hiss(700,.12,.25);},
+ municao(){tone("square",440,440,.07,.12);tone("square",660,660,.1,.12,.08);},
+ cura(){[523,659,784].forEach((f,i)=>tone("sine",f,f,.18,.22,i*.09));},
+ porta(){tone("sawtooth",70,45,1.2,.18);hiss(500,1.1,.22);},
+ elevador(){tone("triangle",55,75,5,.22);tone("sine",880,880,.3,.15,6);},
+ rugido(){tone("sawtooth",120,38,2.4,.4);tone("square",90,30,2.4,.22);hiss(700,2.2,.35);},
+ martelo(){tone("sine",110,30,.5,.6);hiss(400,.45,.5);},
+ clique(){tone("triangle",660,880,.07,.12);},
+ abrir(){[392,523,784].forEach((f,i)=>tone("triangle",f,f,.22,.1,i*.06));},
+ fala(){const f=150+Math.random()*90;tone("square",f,f*.8,.06,.055);tone("triangle",f*2,f*1.7,.05,.05);}
+};
+let prev={},beat=0,next=0;
+function tick(){
+ if(!ac||ac.state!=="running")return;
+ const live=playing&&!paused;
+ const now={ammo,hp:player.health,vivos:enemies.filter(e=>e.alive).length,gate:gateOpen,ride:!!ride,
+  roar:!!(boss&&boss.roar>0),hit:!!(boss&&boss.struck),lvl:currentLevel+zoneMode,live};
+ if(live&&prev.live&&now.lvl===prev.lvl){
+  if(now.ammo<prev.ammo)SFX.tiro();else if(now.ammo>prev.ammo)SFX.municao();
+  if(now.hp<prev.hp)SFX.dano();else if(now.hp>prev.hp)SFX.cura();
+  if(now.vivos<prev.vivos)SFX.morte();
+  if(now.gate&&!prev.gate)SFX.porta();
+  if(now.ride&&!prev.ride)SFX.elevador();
+  if(now.roar&&!prev.roar)SFX.rugido();
+  if(now.hit&&!prev.hit)SFX.martelo();
+ }
+ prev=now;
+ // música de fundo sombria; acelera na luta contra o chefe
+ if(live&&ac.currentTime>=next){
+  const luta=!!(boss&&boss.awake&&boss.e.alive),furia=luta&&boss.rage;
+  const step=furia?.22:luta?.32:.75;next=ac.currentTime+step;beat++;
+  const n=beat%16,acorde=[[220,262,330],[175,220,262],[196,247,294],[165,208,247]][(beat/4|0)%4];
+  if(luta){
+   const baixo=[55,55,65,55,73,55,65,49][beat%8];
+   tone("sawtooth",baixo,baixo,step*.9,.09);tone("sine",baixo,baixo,step,.14);
+   if(beat%2===0)tone("sine",120,38,.2,.4);else hiss(6000,.05,furia?.14:.08);
+   if(furia&&beat%4===0)acorde.forEach(f=>tone("square",f,f,step*3,.025));
+  }else{
+   if(n%4===0){acorde.forEach(f=>tone("triangle",f/2,f/2,step*4.4,.045));tone("sine",acorde[0]/4,acorde[0]/4,step*4,.12);}
+   const f=acorde[[0,1,2,1][beat%4]]*2;tone("sine",f,f,step*1.6,.035);
+  }
+ }
+}
+addEventListener("pointerdown",e=>{init();if(e.target.closest&&e.target.closest("#menu button, .overlay button"))setTimeout(()=>ac&&SFX.clique(),30);},true);
+document.addEventListener("visibilitychange",()=>{if(ac)document.hidden?ac.suspend():ac.resume();});
+const b=document.createElement("button");b.type="button";
+b.style.cssText="position:absolute;top:10px;right:10px;margin:0!important;padding:10px 14px;background:#0d0815;color:#c98bff;border:2px solid #9b30ff;font:bold 14px monospace;z-index:5";
+const label=()=>b.textContent=on?"SOM: LIGADO":"SOM: DESLIGADO";label();
+b.onclick=()=>{on=!on;try{localStorage.setItem("abyssSom",on?"1":"0");}catch(_){}init();out.gain.value=on?.8:0;label();};
+const menu=document.getElementById("menu");menu.insertBefore(b,menu.lastElementChild);
+init();setInterval(tick,50);
+const txt=document.getElementById("dialogueText");
+let antes=0,letras=0,fila=[];
+new MutationObserver(()=>{
+ const n=txt.textContent.length,d=n-antes;antes=n;
+ if(!ac||d<=0)return;
+ if(d<=3){if((letras+=d)>=2){letras=0;SFX.fala();}return;}
+ // texto apareceu de uma vez: "fala" algumas sílabas
+ fila.forEach(clearTimeout);fila=[];
+ for(let i=0;i<Math.min(16,n/3);i++)fila.push(setTimeout(()=>SFX.fala(),i*75));
+}).observe(txt,{childList:true,characterData:true,subtree:true});
+const caixa=document.getElementById("dialogueBox");let aberta=false;
+new MutationObserver(()=>{const o=caixa.classList.contains("open");if(o&&!aberta&&ac)SFX.abrir();aberta=o;if(!o){fila.forEach(clearTimeout);fila=[];}}).observe(caixa,{attributes:true,attributeFilter:["class"]});
+window.abyssSom={SFX,get state(){return ac&&ac.state}};
+})();
 </script>
 </body>
 </html>
