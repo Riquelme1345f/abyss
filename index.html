@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
+<meta name="abyss-build" content="2">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>ABYSS (Demo)</title>
@@ -1018,6 +1019,7 @@ function openMenu(title="ABYSS"){
  keys={up:false,down:false,left:false,right:false};
 
  $("menuTitle").textContent=title;
+ $("newGame").style.display=title==="PAUSADO"?"none":""; // sem Novo Jogo na pausa
  if(title==="ABYSS")$("menuTitle").innerHTML='ABYSS<span style="display:block;font-size:.34em;letter-spacing:.3em">(DEMO)</span>';
  $("menu").style.display="flex";
  $("settings").style.display="none";
@@ -2875,6 +2877,8 @@ function updateFx(dt){
  weapon.rotation.x=b.rx+kick*.28;
 }
 function shoot(){
+ // na ponte, antes da batalha começar, não dá para atirar no chefe
+ if(currentLevel===MAX_LEVEL&&zoneMode==="arena"&&boss&&boss.e.alive&&!boss.awake)return;
  if(ride||pre)return;
  if(!playing||paused||shopOpen||ammo<=0)return;
 
@@ -2955,7 +2959,8 @@ function updateAnalogFromEvent(e){
   dx=(dx/dist)*maxR;
   dy=(dy/dist)*maxR;
  }
- knob.style.transform=`translate(calc(-50% + ${dx.toFixed(1)}px),calc(-50% + ${dy.toFixed(1)}px))`;
+ const k=r.width/pad.offsetWidth||1; // botão aumentado/diminuído
+ knob.style.transform=`translate(calc(-50% + ${(dx/k).toFixed(1)}px),calc(-50% + ${(dy/k).toFixed(1)}px))`;
  const nx=dx/maxR;
  const ny=dy/maxR;
  analogVec.x=Math.abs(nx)>.12?nx:0;
@@ -3296,6 +3301,66 @@ updateBoss=function(e,dt){
  }
 };
 setInterval(()=>{if(ativo&&!playing){clearTimeout(timer);clearInterval(timer);ativo=false;tela.style.display="none";}},300);
+})();
+</script>
+<style>
+#ctlEdit{position:fixed;inset:0;z-index:99999;display:none;background:#05020ae8;touch-action:none;font:bold 13px monospace;color:#fff}
+#ctlEdit .peca{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;text-align:center;border:2px solid #9a4eeb;background:#2a1048cc;border-radius:50%;touch-action:none}
+#ctlEdit .peca.sel{border:4px solid #ff6b9f;box-shadow:0 0 16px #ff3b7f}
+#ctlEdit .barra{position:absolute;left:50%;top:10px;transform:translateX(-50%);width:min(70vw,360px);background:#07040b;border:3px solid #9b30ff;padding:8px 10px;text-align:center;z-index:2}
+#ctlEdit label{display:flex;align-items:center;gap:8px;margin:5px 0}#ctlEdit input{flex:1;accent-color:#a545ff}
+#ctlEdit .barra button{margin:4px 6px 0;padding:8px 16px;background:#1a0c2a;border:2px solid #a545ff;color:#fff;font:bold 13px monospace}
+</style>
+<div id="ctlEdit"><div class="barra"><div class="nome">Arraste os botões</div>
+<label>TAMANHO <input class="tam" type="range" min="0.6" max="1.7" step="0.05"></label>
+<label>VISIBILIDADE <input class="vis" type="range" min="0.3" max="1" step="0.05"></label>
+<button type="button" class="padrao">PADRÃO</button><button type="button" class="salvar">SALVAR</button></div></div>
+<script>
+// ===== Personalizar controles =====
+(()=>{
+const PECAS={pad:{nome:"ANDAR",w:146,h:146,def:(W,H)=>[93,H-95]},shoot:{nome:"ATIRAR",w:112,h:112,def:(W,H)=>[W-78,H-80]},
+ pause:{nome:"❚❚",w:54,h:54,def:(W,H)=>[W-43,41]},interactBtn:{nome:"FALAR",w:150,h:44,def:(W,H)=>[W/2,H-50]}};
+const ler=()=>{try{const d=JSON.parse(localStorage.getItem("abyssControles"));if(d&&d.p)return d;}catch(_){}return{p:{},op:1};};
+const copia=o=>JSON.parse(JSON.stringify(o));
+let cfg=ler(),tmp,sel="pad";
+function aplicar(){
+ for(const id in PECAS){
+  const el=document.getElementById(id),c=cfg.p[id];if(!el)continue;
+  const props={left:c&&c.x*100+"%",top:c&&c.y*100+"%",right:c&&"auto",bottom:c&&"auto",transform:c&&`translate(-50%,-50%) scale(${c.s})`};
+  for(const k in props)props[k]?el.style.setProperty(k,props[k],"important"):el.style.removeProperty(k);
+  el.style.opacity=cfg.op;
+ }
+ const look=document.getElementById("look"),mudou=Object.keys(cfg.p).length>0;
+ look.style.left=look.style.right=mudou?"0":"";
+}
+const tela=document.getElementById("ctlEdit"),tam=tela.querySelector(".tam"),vis=tela.querySelector(".vis"),nome=tela.querySelector(".nome");
+const els={};
+const estado=id=>{if(tmp.p[id])return tmp.p[id];const [x,y]=PECAS[id].def(innerWidth,innerHeight);return{x:x/innerWidth,y:y/innerHeight,s:1};};
+function desenhar(){
+ for(const id in PECAS){const c=estado(id),P=PECAS[id],el=els[id];
+  Object.assign(el.style,{left:c.x*100+"%",top:c.y*100+"%",width:P.w*c.s+"px",height:P.h*c.s+"px",opacity:tmp.op});
+  el.classList.toggle("sel",id===sel);}
+ tam.value=estado(sel).s;vis.value=tmp.op;nome.textContent="Arraste os botões · "+PECAS[sel].nome;
+}
+for(const id in PECAS){
+ const el=els[id]=document.createElement("div");el.className="peca";el.textContent=PECAS[id].nome;tela.appendChild(el);
+ if(id==="interactBtn")el.style.borderRadius="22px";
+ let dedo=null,dx=0,dy=0;
+ el.addEventListener("pointerdown",e=>{e.preventDefault();sel=id;dedo=e.pointerId;const c=estado(id);dx=e.clientX-c.x*innerWidth;dy=e.clientY-c.y*innerHeight;el.setPointerCapture(dedo);desenhar();});
+ el.addEventListener("pointermove",e=>{if(e.pointerId!==dedo)return;const c=estado(id);
+  c.x=Math.min(.97,Math.max(.03,(e.clientX-dx)/innerWidth));c.y=Math.min(.95,Math.max(.05,(e.clientY-dy)/innerHeight));tmp.p[id]=c;desenhar();});
+ el.addEventListener("pointerup",()=>dedo=null);el.addEventListener("pointercancel",()=>dedo=null);
+}
+tam.oninput=()=>{const c=estado(sel);c.s=+tam.value;tmp.p[sel]=c;desenhar();};
+vis.oninput=()=>{tmp.op=+vis.value;desenhar();};
+tela.querySelector(".padrao").onclick=()=>{tmp={p:{},op:1};desenhar();};
+tela.querySelector(".salvar").onclick=()=>{cfg=tmp;try{localStorage.setItem("abyssControles",JSON.stringify(cfg));}catch(_){}aplicar();tela.style.display="none";};
+const painel=document.querySelector("#settings .panel"),voltar=document.getElementById("closeSettings");
+const b=document.createElement("button");b.type="button";b.id="editarControles";b.textContent="PERSONALIZAR CONTROLES";
+b.style.cssText="display:block;width:100%;margin:6px 0 10px";
+b.onclick=()=>{tmp=copia(cfg);tela.style.display="block";desenhar();};
+painel.insertBefore(b,painel.querySelector(".cfg-titulo:nth-of-type(2)")||voltar);
+aplicar();
 })();
 </script>
 </body>
